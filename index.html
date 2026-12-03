@@ -287,15 +287,15 @@ function render() {
     h("h2", {}, "Seeding"),
     h("p", { class: "note" }, "Seeds come from the regular-season standings: wins first, then points for (PF). PA is points against."),
     h("div", { class: "seeds" },
-      h("div", { class: "seedlist champ" }, h("h3", {}, "Championship bracket · seeds 1–4"), head(), S.order.slice(0, 4).map((id, i) => row(id, i))),
-      h("div", { class: "seedlist bowl" }, h("h3", {}, "Toilet bowl · seeds 5–12"), head(), S.order.slice(4).map((id, i) => row(id, i + 4)))));
+      h("div", { class: "seedlist champ" }, h("h3", {}, "Championship Bracket · Seeds 1–4"), head(), S.order.slice(0, 4).map((id, i) => row(id, i))),
+      h("div", { class: "seedlist bowl" }, h("h3", {}, "Toilet Bowl · Seeds 5–12"), head(), S.order.slice(4).map((id, i) => row(id, i + 4)))));
 
   const w0 = S.startWeek;
   const cf = B.champ.final, t3 = B.bowl.r3;
 
   // Championship
   app.append(
-    h("h2", { class: "champ" }, "Championship bracket"),
+    h("h2", { class: "champ" }, "Championship Bracket"),
     h("p", { class: "note" }, `Top four seeds. Semifinals in week ${w0}; the final is two weeks of combined scoring (weeks ${w0 + 1} and ${w0 + 2}).`),
     h("div", { class: "bracket" },
       col("Semifinals", `Week ${w0}`, B.champ.semis.map((m) => card(m, "champ", B))),
@@ -304,7 +304,7 @@ function render() {
 
   // Toilet bowl
   app.append(
-    h("h2", { class: "bowl" }, "Toilet bowl"),
+    h("h2", { class: "bowl" }, "Toilet Bowl"),
     h("p", { class: "note" }, "Seeds 5–12. In every game the loser moves on. The last team standing after round 3 loses it all and wears the crown."),
     h("div", { class: "bracket" },
       col("Round 1", `Week ${w0} · 8 teams`, B.bowl.r1.map((m) => card(m, "bowl", B, "Moves on"))),
