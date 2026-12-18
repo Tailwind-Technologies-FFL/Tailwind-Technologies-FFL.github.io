@@ -115,14 +115,15 @@
   .match.clickable:hover { box-shadow: 0 2px 10px rgba(27, 36, 48, .14); }
   .match.clickable:focus-visible { outline: 3px solid #3b82f6; outline-offset: 2px; }
 
-  dialog#lineup { width: min(980px, 96vw); max-height: 92vh; padding: 0; border: 0; border-radius: 10px; background: var(--card); color: var(--ink); box-shadow: 0 20px 60px rgba(0, 0, 0, .35); overflow: hidden; }
+  dialog#lineup { width: min(980px, 96vw); max-height: 92vh; max-height: 92dvh; padding: 0; border: 0; border-radius: 10px; background: var(--card); color: var(--ink); box-shadow: 0 20px 60px rgba(0, 0, 0, .35); overflow: hidden; }
   dialog#lineup[open] { display: flex; flex-direction: column; }
   dialog#lineup::backdrop { background: rgba(20, 28, 38, .55); }
   dialog#lineup.champ { border-top: 6px solid var(--champ); }
   dialog#lineup.bowl { border-top: 6px solid var(--bowl-fill); }
+  dialog#lineup.nodlg { position: fixed; top: 4vh; left: 50%; transform: translateX(-50%); z-index: 1000; margin: 0; }
   .ltop { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 20px 0; font-size: 13px; font-weight: 700; color: var(--muted); }
   .ltop button { padding: 5px 10px; font-size: 13px; }
-  #lineupBody { overflow-y: auto; flex: 1; }
+  #lineupBody { overflow-y: auto; flex: 1 1 auto; min-height: 0; -webkit-overflow-scrolling: touch; }
   .lhead { position: sticky; top: 0; z-index: 1; background: var(--card); display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 12px; align-items: center; padding: 8px 20px 10px; border-bottom: 1px solid var(--line); }
   .lteam .ln { display: block; font-size: 20px; font-weight: 800; font-stretch: 85%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .lteam small { display: block; color: var(--muted); font-size: 13px; }
@@ -211,10 +212,14 @@ function store(key, val) {
   try { if (val === undefined) { const r = localStorage.getItem(key); return r ? JSON.parse(r) : null; } localStorage.setItem(key, JSON.stringify(val)); } catch (e) { return null; }
 }
 function setStatus(msg, err) { const s = $("#status"); s.textContent = msg; s.className = err ? "err" : ""; }
-async function getJSON(url) {
-  const r = await fetch(url);
-  if (!r.ok) throw new Error("Sleeper returned " + r.status);
-  return r.json();
+async function getJSON(url, ms = 20000) {
+  const ctl = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = ctl ? setTimeout(() => ctl.abort(), ms) : null;
+  try {
+    const r = await fetch(url, ctl ? { signal: ctl.signal } : undefined);
+    if (!r.ok) throw new Error("Sleeper returned " + r.status);
+    return await r.json();
+  } finally { if (timer) clearTimeout(timer); }
 }
 
 // ---------- state ----------
@@ -412,12 +417,13 @@ function card(m, kind, B, loserTag) {
 }
 
 // ---------- lineup modal ----------
-let PLAYERS = null, PLAYERS_P = null, CUR = null;
+let PLAYERS = null, PLAYERS_P = null, PFAIL = false, CUR = null;
 const PROJ = {};
+const PNAMES = {}; // names picked up from the projections feed (small and fast)
 
 function loadPlayers() {
   if (!PLAYERS_P) {
-    PLAYERS_P = getJSON(`${API}/players/nfl`).then((p) => (PLAYERS = p)).catch((e) => { PLAYERS_P = null; throw e; });
+    PLAYERS_P = getJSON(`${API}/players/nfl`, 90000).then((p) => (PLAYERS = p)).catch((e) => { PLAYERS_P = null; PFAIL = true; throw e; });
   }
   return PLAYERS_P;
 }
@@ -429,7 +435,11 @@ async function loadProj(w) {
     const pos = ["QB", "RB", "WR", "TE", "K", "DEF"].map((x) => "position%5B%5D=" + x).join("&");
     const arr = await getJSON(`https://api.sleeper.com/projections/nfl/${D.league.season}/${w}?season_type=regular&${pos}`);
     const out = {};
-    for (const x of arr) { const v = x.stats?.[key]; if (v != null) out[x.player_id] = v; }
+    for (const x of arr) {
+      const v = x.stats?.[key];
+      if (v != null) out[x.player_id] = v;
+      if (x.player && x.player_id && !PNAMES[x.player_id]) PNAMES[x.player_id] = x.player;
+    }
     PROJ[w] = out;
   } catch (e) { PROJ[w] = null; }
   return PROJ[w];
@@ -463,23 +473,29 @@ async function openMatch(m, kind) {
   CUR = { m, kind, w };
   const dlg = $("#lineup");
   paintModal(true);
-  if (!dlg.open) dlg.showModal();
+  if (!dlg.open) {
+    if (typeof dlg.showModal === "function") dlg.showModal();
+    else { dlg.classList.add("nodlg"); dlg.setAttribute("open", ""); }
+  }
   $("#lineupBody").scrollTop = 0;
   await showWeek(w);
 }
 async function showWeek(w) {
   const cur = CUR;
   cur.w = w;
+  cur.ready = false;
   paintModal(true);
-  await Promise.all([loadPlayers().catch(() => null), loadProj(w)]);
-  if (CUR === cur && cur.w === w) paintModal(false);
+  // Show lineups as soon as projections are in; the big player list fills in names later.
+  loadPlayers().then(() => { if (CUR === cur && cur.w === w && cur.ready) paintModal(false); }).catch(() => {});
+  await loadProj(w);
+  if (CUR === cur && cur.w === w) { cur.ready = true; paintModal(false); }
 }
 
 function paintModal(loading) {
   const { m, kind, w } = CUR;
   const T = D.teams;
   const dlg = $("#lineup");
-  dlg.className = kind;
+  dlg.classList.remove("champ", "bowl"); dlg.classList.add(kind);
   $("#lineupTitle").textContent = matchTitle(m.key) + " · " +
     (m.weeks.length > 1 ? `Weeks ${m.weeks[0]}–${m.weeks[m.weeks.length - 1]}` : `Week ${m.weeks[0]}`);
 
@@ -497,8 +513,12 @@ function paintModal(loading) {
   if (loading) {
     parts.push(h("p", { class: "lmsg" }, "Loading lineups…"));
   } else {
-    const L = [lineup(m.a, w), lineup(m.b, w)];
-    parts.push(L[0] && L[1] ? lineupGrid(L, w) : h("p", { class: "lmsg" }, `Lineups for week ${w} aren't available yet.`));
+    try {
+      const L = [lineup(m.a, w), lineup(m.b, w)];
+      parts.push(L[0] && L[1] ? lineupGrid(L, w) : h("p", { class: "lmsg" }, `Lineups for week ${w} aren't available yet.`));
+    } catch (e) {
+      parts.push(h("p", { class: "lmsg" }, "Couldn't display this lineup (" + e.message + ")."));
+    }
   }
   $("#lineupBody").replaceChildren(...parts);
 }
@@ -516,7 +536,7 @@ function lineupGrid(L, w) {
 
   const pcell = (lu, pid, pts, right) => {
     if (!pid || pid === "0") return h("div", { class: "pc empty" + (right ? " r" : "") }, h("div", { class: "pinfo" }, h("span", { class: "pn" }, "Empty")));
-    const pl = PLAYERS?.[pid];
+    const pl = PLAYERS?.[pid] || PNAMES[pid];
     const name = pl ? `${pl.first_name || ""} ${pl.last_name || ""}`.trim() : pid;
     const sub = pl ? (pl.position === "DEF" ? "DEF" : `${pl.position || ""} · ${pl.team || "FA"}`) : "";
     const inj = pl && injAbbr[pl.injury_status] ? h("span", { class: "inj", title: pl.injury_status }, injAbbr[pl.injury_status]) : null;
@@ -557,12 +577,13 @@ function lineupGrid(L, w) {
 
   const notes = [];
   notes.push(P === null ? "Projections couldn't be loaded from Sleeper right now." : "Projections are Sleeper's own and may not match your league's custom scoring.");
-  if (!PLAYERS) notes.push("Player names couldn't be loaded, so IDs are shown instead.");
+  if (!PLAYERS && PFAIL) notes.push("Some player names couldn't be loaded, so IDs are shown for them.");
   return h("div", { class: "lgrid" }, rows, h("p", { class: "lnote" }, notes.join(" ")));
 }
 
-$("#lineupClose").addEventListener("click", () => $("#lineup").close());
-$("#lineup").addEventListener("click", (e) => { if (e.target === $("#lineup")) $("#lineup").close(); });
+const closeLineup = () => { const d = $("#lineup"); if (typeof d.close === "function") d.close(); else d.removeAttribute("open"); };
+$("#lineupClose").addEventListener("click", closeLineup);
+$("#lineup").addEventListener("click", (e) => { if (e.target === $("#lineup")) closeLineup(); });
 
 load();
 </script>
