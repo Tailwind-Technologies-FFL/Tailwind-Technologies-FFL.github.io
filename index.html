@@ -318,7 +318,8 @@ function buildBracket() {
   champ.final = mk("C-F", champ.semis[0].winner, champ.semis[1].winner, [s0 + 1, s0 + 2], "Winner of semifinal 1", "Winner of semifinal 2");
 
   const bowl = {};
-  bowl.r1 = [mk("B-1a", o[4], o[11], [s0]), mk("B-1b", o[5], o[10], [s0]), mk("B-1c", o[6], o[9], [s0]), mk("B-1d", o[7], o[8], [s0])];
+  // Standard bracket order (like 1v8, 4v5, 3v6, 2v7) so the top seeds sit at opposite ends and can't meet until the last round.
+  bowl.r1 = [mk("B-1a", o[4], o[11], [s0]), mk("B-1b", o[7], o[8], [s0]), mk("B-1c", o[5], o[10], [s0]), mk("B-1d", o[6], o[9], [s0])];
   bowl.r2 = [
     mk("B-2a", bowl.r1[0].loser, bowl.r1[1].loser, [s0 + 1], "Loser of round 1, game 1", "Loser of round 1, game 2"),
     mk("B-2b", bowl.r1[2].loser, bowl.r1[3].loser, [s0 + 1], "Loser of round 1, game 3", "Loser of round 1, game 4"),
